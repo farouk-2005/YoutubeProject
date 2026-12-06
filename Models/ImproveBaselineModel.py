@@ -16,6 +16,19 @@ import torch
 import torch.nn as nn
 from torch.utils.data import TensorDataset, DataLoader
 
+from itertools import product
+import copy
+from Baseline import *
+from tqdm import tqdm
+
+import mlflow, mlflow.sklearn, mlflow.pytorch
+from sklearn.metrics import (
+    accuracy_score,
+    classification_report,
+    confusion_matrix,
+    f1_score,
+)
+
 def ratio(dataset_full_path, ratio="median"):
     df = pd.read_csv(dataset_full_path)
     text = df["comment"].astype(str)
@@ -64,61 +77,201 @@ BASE_DIR = Path(__file__).resolve().parents[1]
 TRAIN_PATH = BASE_DIR / "Data" / "splits" / "train.csv"
 VAL_PATH = BASE_DIR / "Data" / "splits" / "val.csv"
 
-X_train, X_val, y_train, y_val, pipe = prepare_data(TRAIN_PATH, VAL_PATH, (1, 2), chi2)
+def prepare_model(X_train, X_val, y_train, y_val, model, params):
 
-
-def prepare_model(X_train, X_val, y_train, y_val, pipe, model="MLP", epochs=10):
-    # labels
     classes, y_train = np.unique(y_train, return_inverse=True)
     y_val = np.searchsorted(classes, y_val)
 
-    # sklearn
+    # Scikit-learn models
     if model in ("GB", "SVC"):
+
         if model == "GB":
-            clf = GradientBoostingClassifier(random_state=42)
+            clf = GradientBoostingClassifier(**params)
         else:
-            clf = SVC(kernel="linear", random_state=42)
-
+            clf = SVC(**params)
+        print("Fitting clf model...")
         clf.fit(X_train, y_train)
-        val_acc = (clf.predict(X_val) == y_val).mean()
-        print(f"{model}: val_acc={val_acc:.4f}")
-        return clf, classes
+        y_pred = clf.predict(X_val)
 
-    # mlp
+        return clf, classes, y_val, y_pred, None
+
+    # PyTorch MLP
     if model == "MLP":
+
         Xtr = torch.tensor(X_train.toarray(), dtype=torch.float32)
         Xva = torch.tensor(X_val.toarray(), dtype=torch.float32)
+
         ytr = torch.tensor(y_train, dtype=torch.long)
         yva = torch.tensor(y_val, dtype=torch.long)
-        loader = DataLoader(TensorDataset(Xtr, ytr), batch_size=64, shuffle=True)
+
+        loader = DataLoader(
+            TensorDataset(Xtr, ytr),
+            batch_size=64,
+            shuffle=True
+        )
 
         mlp = nn.Sequential(
-            nn.Linear(Xtr.shape[1], 256), nn.ReLU(),
-            nn.Linear(256, 64), nn.ReLU(),
-            nn.Linear(64, 3)
+            nn.Linear(Xtr.shape[1], params["out1"]),
+            nn.ReLU(),
+            nn.Linear(params["out1"], params["out2"]),
+            nn.ReLU(),
+            nn.Linear(params["out2"], len(classes))
         )
-        loss_fn = nn.CrossEntropyLoss()  # softmax + categorical cross-entropy
-        optimizer = torch.optim.Adam(mlp.parameters(), lr=1e-3)
 
-        for epoch in range(epochs):
+        loss_fn = nn.CrossEntropyLoss()
+        optimizer = torch.optim.Adam(
+            mlp.parameters(), lr=params["lr"]
+        )
+
+        print("Fitting MLP model...")
+        for epoch in tqdm(range(params["epochs"])):
+
             mlp.train()
+
             for xb, yb in loader:
                 optimizer.zero_grad()
-                loss_fn(mlp(xb), yb).backward()
+                loss = loss_fn(mlp(xb), yb)
+                loss.backward()
                 optimizer.step()
 
             mlp.eval()
+
             with torch.no_grad():
                 val_logits = mlp(Xva)
                 val_loss = loss_fn(val_logits, yva).item()
-                val_acc = (val_logits.argmax(dim=1) == yva).float().mean().item()
-            print(f"Epoch {epoch + 1}: val_loss={val_loss:.4f}, val_acc={val_acc:.4f}")
-        return mlp, classes
+
+        mlp.eval()
+        with torch.no_grad():
+            y_pred = mlp(Xva).argmax(dim=1).numpy()
+
+        return mlp, classes, y_val, y_pred, val_loss
 
     raise ValueError("model must be 'MLP', 'GB' or 'SVC'")
 
 
-mlp, classes = prepare_model(X_train, X_val, y_train, y_val, pipe, model="MLP")
-gb, classes  = prepare_model(X_train, X_val, y_train, y_val, pipe, model="GB")
-svc, classes = prepare_model(X_train, X_val, y_train, y_val, pipe, model="SVC")
+params = {
+    "MLP":{
+        "epochs": [10, 15],
+        "lr": [1e-2, 1e-3, 1e-4],
+        "out1":[256, 128],
+        "out2":[64, 32],
+},
+    "GB":{
+        "loss":["log_loss"],
+        "learning_rate": [1e-1, 1e-2, 1e-3],
+        "n_estimators": [100, 150, 200]
+            },
+    "SVC":{
+        'C': [1, 10, 100],
+        'kernel': ['linear'],
+        'random_state': [42]},}
 
+
+def training(X_train, X_val, y_train, y_val, model, params):
+
+    mlflow.set_tracking_uri(TRACKING_URI)
+    mlflow.set_experiment(EXPERIMENT_NAME)
+    print("Tracking URI:", mlflow.get_tracking_uri())
+
+    experiment = mlflow.get_experiment_by_name(EXPERIMENT_NAME)
+
+    print("Experiment ID:", experiment.experiment_id)
+
+    keys = list(params[model].keys())
+    values = list(params[model].values())
+
+    for i, combination in tqdm(enumerate(product(*values))):
+
+        current_params = dict(zip(keys, combination)) #exp: {'epochs': 15, 'lr': 0.0001, 'out1': 128, 'out2': 64} (model="MLP")
+
+        with mlflow.start_run(run_name=f"{model}_run_{i+1}"):
+
+            # log hyperparams
+            mlflow.log_params(current_params)
+
+            # train, pred on val
+            clf, classes, y_true, y_pred, val_loss = prepare_model(
+                X_train, X_val,
+                y_train, y_val,
+                model, current_params
+            )
+
+            # metrics
+            acc = accuracy_score(y_true, y_pred)
+            f1_macro = f1_score(y_true, y_pred, average="macro")
+            f1_weighted = f1_score(y_true, y_pred, average="weighted")
+
+            metrics = {
+                "accuracy": acc,
+                "f1_macro": f1_macro,
+                "f1_weighted": f1_weighted
+            }
+
+            if val_loss is not None:
+                metrics["val_loss"] = val_loss
+
+            # scalar metrics (mlflow accept only scalar metrics)
+            mlflow.log_metrics(metrics)
+
+            # report
+            report = classification_report(
+                y_true,
+                y_pred,
+                labels=np.arange(len(classes)),
+                target_names=[str(c) for c in classes],
+                output_dict=True,
+                zero_division=0
+            )
+
+            mlflow.log_dict(
+                report,
+                "classification_report.json"
+            )
+
+
+            cm = confusion_matrix(
+                y_true,
+                y_pred,
+                labels=np.arange(len(classes))
+            )
+
+            mlflow.log_dict(
+                {
+                    "labels": [str(c) for c in classes],
+                    "matrix": cm.tolist()
+                },
+                "confusion_matrix.json"
+            )
+
+            input_example = torch.tensor(
+                X_train[:1].toarray(),
+                dtype=torch.float32
+            )
+
+            # 7. Log trained model
+            if model in ("GB", "SVC"):
+                mlflow.sklearn.log_model(
+                    sk_model = clf,
+                    name="model",
+                    serialization_format="pickle",
+                    input_example = X_train[:1]
+                )
+
+            elif model == "MLP":
+                mlflow.pytorch.log_model(
+                    pytorch_model = clf,
+                    name="model",
+                    serialization_format="pickle",
+                    input_example = input_example
+                )
+
+            print(f"{model} | Run {i+1} | "f"Accuracy: {acc:.4f} | "f"F1: {f1_macro:.4f}")
+
+
+if __name__ == "__main__":
+    X_train, X_val, y_train, y_val, pipe = prepare_data(TRAIN_PATH, VAL_PATH, (1, 2), chi2)
+    #training(X_train, X_val, y_train, y_val, "MLP", params)
+
+
+#.\.venv\Scripts\Activate.ps1
+#mlflow ui --backend-store-uri "sqlite:///C:/Users/touka/PycharmProjects/YoutubeProject/mlflow.db"
