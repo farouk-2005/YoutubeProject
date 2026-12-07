@@ -1,0 +1,36 @@
+﻿stages:
+  data_preparation:
+    cmd: python Data/DataPreparation.py --input Data/final_data.csv --output-dir Data/splits --test-size ${data_ingestion.test_size} --random-state ${data_ingestion.random_state}
+    deps:
+      - Data/DataPreparation.py
+      - Data/final_data.csv
+    params:
+      - data_ingestion.test_size
+      - data_ingestion.random_state
+    outs:
+      - Data/splits/train.csv
+      - Data/splits/val.csv
+      - Data/splits/test.csv
+
+  model_building:
+    cmd: python scripts/build_model.py
+    deps:
+      - scripts/build_model.py
+      - Data/splits/train.csv
+    params:
+      - model_building
+    outs:
+      - artifacts/model.joblib
+
+  model_evaluation:
+    cmd: python scripts/evaluate_model.py
+    deps:
+      - scripts/evaluate_model.py
+      - artifacts/model.joblib
+      - Data/splits/test.csv
+    metrics:
+      - metrics/eval.json:
+          cache: false
+    plots:
+      - plots/confusion_matrix.png:
+          cache: false

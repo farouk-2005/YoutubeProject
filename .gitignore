@@ -21,3 +21,7 @@ mlruns/
 *.db
 .DS_Store
 Thumbs.db
+/artifacts/
+/plots/
+/metrics/
+/dvc_plots/

@@ -1,0 +1,92 @@
+schema: '2.0'
+stages:
+  data_preparation:
+    cmd: python Data/DataPreparation.py --input Data/final_data.csv --output-dir
+      Data/splits --test-size 0.3 --random-state 42
+    deps:
+    - path: Data/DataPreparation.py
+      hash: md5
+      md5: 02801b8cb5d677be87e1b03c2d13f499
+      size: 4179
+    - path: Data/final_data.csv
+      hash: md5
+      md5: 1ad015b1f608fd85c088aaf50714212a
+      size: 1599229
+    params:
+      params.yaml:
+        data_ingestion.random_state: 42
+        data_ingestion.test_size: 0.3
+    outs:
+    - path: Data/splits/test.csv
+      hash: md5
+      md5: fc5d5742d069784a0a84eb2f099cd5e4
+      size: 244262
+    - path: Data/splits/train.csv
+      hash: md5
+      md5: aecc847d632ba6edc0f67b6b0d2777be
+      size: 1147623
+    - path: Data/splits/val.csv
+      hash: md5
+      md5: 506251ae90bb793ff2a7961ecbe088a1
+      size: 246882
+  model_building:
+    cmd: python scripts/build_model.py
+    deps:
+    - path: Data/splits/train.csv
+      hash: md5
+      md5: aecc847d632ba6edc0f67b6b0d2777be
+      size: 1147623
+    - path: params.yaml
+      hash: md5
+      md5: 9803863a7f6bd4b8bc7fee34c0466b8a
+      size: 331
+    - path: scripts/build_model.py
+      hash: md5
+      md5: 5db0dbb9460dd82d6f4e9c95db3d86a2
+      size: 1233
+    params:
+      params.yaml:
+        model_building:
+          vectorizer: tfidf
+          ngram_range:
+          - 1
+          - 2
+          min_df: 2
+          max_df: 0.9
+          max_features: 50000
+          sublinear_tf: true
+          strip_accents: unicode
+          classifier: logistic_regression
+          class_weight: balanced
+          max_iter: 1000
+          C: 1.0
+          random_state: 42
+    outs:
+    - path: artifacts/model.joblib
+      hash: md5
+      md5: 41d6f8533aeae21c86e3e7cdfe057b3a
+      size: 1468260
+  model_evaluation:
+    cmd: python scripts/evaluate_model.py
+    deps:
+    - path: Data/splits/test.csv
+      hash: md5
+      md5: fc5d5742d069784a0a84eb2f099cd5e4
+      size: 244262
+    - path: artifacts/model.joblib
+      hash: md5
+      md5: 41d6f8533aeae21c86e3e7cdfe057b3a
+      size: 1468260
+    - path: scripts/evaluate_model.py
+      hash: md5
+      md5: 62b6a86b909dccbd67723934c6d3f13d
+      size: 1647
+    outs:
+    - path: metrics/eval.json
+      hash: md5
+      md5: 22dd38c8cefce4507f3c017dc884ae86
+      size: 126
+    - path: plots/confusion_matrix.png
+      hash: md5
+      md5: 7a476e798d8b3dbcc8c7311b22952408
+      size: 25080
