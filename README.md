@@ -6,8 +6,6 @@ A machine-learning project that classifies YouTube comments into **three sentime
 - `neutral`
 - `positive`
 
-The project is also a practical introduction to **MLOps**: data preparation and pipeline reproducibility with **DVC**, plus experiment tracking with **MLflow**.
-
 ---
 
 ## Project pipeline
@@ -21,22 +19,6 @@ The reproducible DVC pipeline has three stages:
 3. **Model evaluation** — evaluate the saved model on the test set, write metrics and generate a confusion matrix.
 
 MLflow is used separately to track model experiments, including their parameters, metrics and logged models.
-
----
-
-## Tech stack
-
-| Area | Tools |
-|---|---|
-| Language | Python |
-| Data handling | Pandas, NumPy |
-| Machine learning | scikit-learn |
-| Text representation | TF-IDF |
-| Baseline classifier | Logistic Regression |
-| Pipeline and data versioning | DVC |
-| Experiment tracking | MLflow |
-| Visualization | Matplotlib |
-| Model persistence | Joblib |
 
 ---
 
@@ -209,18 +191,8 @@ The split code divides the held-out portion equally into validation and test set
 
 ---
 
-## Learning objectives
-
-- Build a complete text-classification workflow.
-- Separate data preparation, model training and model evaluation.
-- Track data and pipeline dependencies with DVC.
-- Track and compare model experiments with MLflow.
-- Understand evaluation challenges such as class imbalance, noisy labels and data leakage.
-
----
-
 ## Author
 
-**Farouk Tounakti**
+**Farouk Tounakti** (me ;)
 
 [GitHub repository](https://github.com/farouk-2005/YoutubeProject)
