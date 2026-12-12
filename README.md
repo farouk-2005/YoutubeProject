@@ -1,4 +1,4 @@
-# YouTube Comment Sentiment
+[# YouTube Comment Sentiment
 
 A small learning project for 3-class sentiment classification (`negative` / `neutral` / `positive`)
 of YouTube comments, built as an introduction to MLOps.
@@ -89,3 +89,4 @@ dvc repro
 - **Label noise.** Labels are mostly model-generated (a HuggingFace teacher model) with only part
   of the data reviewed by an LLM; expect some incorrect labels.
 - **Small, imbalanced dataset.** ~5k comments, single channel, English only, positive-heavy.
+](https://github.com/farouk-2005/GoodOldDays.git)
