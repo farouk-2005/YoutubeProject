@@ -10,7 +10,7 @@ A machine-learning project that classifies YouTube comments into **three sentime
 
 ## Project pipeline
 
-![YouTube Comment Sentiment Analysis pipeline](pipeline.png)
+![YouTube Comment Sentiment Analysis pipeline](youtube_sentiment_pipeline.png)
 )
 
 The reproducible DVC pipeline has three stages:
